@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+
+uploads/*.csv
+
+*.log
+flask.pid
+gh_auth.pid
+
+.env

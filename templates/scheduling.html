@@ -1,0 +1,840 @@
+{% extends "base.html" %}
+{% block title %}Scheduling — WFM Erlang C{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <div>
+    <h1 class="text-2xl font-semibold text-slate-100 tracking-tight">Scheduling &amp; Erlang C Staffing</h1>
+    <p class="text-sm text-slate-400 mt-1">
+      {{ summary.row_count }} interval records &middot; {{ summary.min_date }} to {{ summary.max_date }}
+    </p>
+  </div>
+</div>
+
+<!-- Sub-tabs -->
+<div class="flex items-center gap-1 mb-6 border-b border-slate-800">
+  <button data-subtab="staffing" class="subtab-btn px-4 py-2.5 text-sm font-medium text-indigo-400 border-b-2 border-indigo-400 -mb-px">Staffing &amp; PSL</button>
+  <button data-subtab="roster" class="subtab-btn px-4 py-2.5 text-sm font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 -mb-px transition-colors">Schedule Generator</button>
+  <button data-subtab="sitehours" class="subtab-btn px-4 py-2.5 text-sm font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 -mb-px transition-colors">Site Hours</button>
+</div>
+
+<!-- ============================= STAFFING & PSL SUBTAB ============================= -->
+<section id="subtab-staffing" class="subtab-panel">
+<div class="grid grid-cols-1 xl:grid-cols-4 gap-6">
+
+  <!-- Control panel -->
+  <div class="card p-5 xl:col-span-1 h-fit space-y-5">
+    <h3 class="text-sm font-semibold text-slate-200">Forecast Basis</h3>
+    <div>
+      <label class="block text-xs font-medium text-slate-400 mb-1.5">Channel</label>
+      <select id="s-channel" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        {% for ch in summary.channels %}
+        <option value="{{ ch }}">{{ ch }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-400 mb-1.5">Forecast Model</label>
+      <select id="s-model" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        {% for key, label in models.items() %}
+        <option value="{{ key }}" {% if key == 'prophet' %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-400 mb-1.5">Horizon</label>
+      <select id="s-horizon" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <option value="week">Upcoming Week (7 days)</option>
+        <option value="month">Upcoming Month (30 days)</option>
+        <option value="custom">Custom Range</option>
+      </select>
+    </div>
+    <div id="s-custom-dates" class="hidden grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Start</label>
+        <input type="date" id="s-start" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">End</label>
+        <input type="date" id="s-end" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+    </div>
+
+    <hr class="border-slate-800">
+    <h3 class="text-sm font-semibold text-slate-200">Staffing Targets</h3>
+
+    <div>
+      <label class="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
+        <span>Target Service Level</span>
+        <span id="s-target-sl-val" class="text-slate-200 tabular-nums">80%</span>
+      </label>
+      <input type="range" id="s-target-sl" min="50" max="99" value="80" class="w-full accent-indigo-500">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-slate-400 mb-1.5">Target Response Time (seconds)</label>
+      <input type="number" id="s-target-time" value="20" min="1" max="600" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    </div>
+    <div>
+      <label class="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
+        <span>Max Occupancy</span>
+        <span id="s-max-occ-val" class="text-slate-200 tabular-nums">85%</span>
+      </label>
+      <input type="range" id="s-max-occ" min="50" max="100" value="85" class="w-full accent-indigo-500">
+    </div>
+    <div>
+      <label class="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
+        <span>Shrinkage</span>
+        <span id="s-shrinkage-val" class="text-slate-200 tabular-nums">30%</span>
+      </label>
+      <input type="range" id="s-shrinkage" min="0" max="70" value="30" class="w-full accent-indigo-500">
+    </div>
+
+    <hr class="border-slate-800">
+    <div>
+      <label class="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
+        <span>AHT Source</span>
+      </label>
+      <div class="flex items-center gap-2 mb-2">
+        <select id="s-aht-mode" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="forecast">Forecasted AHT (seasonal average)</option>
+          <option value="manual">Manual AHT override</option>
+        </select>
+      </div>
+      <input type="number" id="s-manual-aht" placeholder="AHT in seconds, e.g. 240" min="1" max="7200"
+        class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    </div>
+
+    <button id="s-run" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors mt-2">
+      Calculate Staffing
+    </button>
+  </div>
+
+  <!-- Results -->
+  <div class="xl:col-span-3 space-y-6">
+
+    <div id="scheduling-loading" class="hidden flex items-center justify-center py-16 card">
+      <div class="spinner"></div>
+      <span class="ml-3 text-sm text-slate-400">Forecasting demand &amp; solving Erlang C&hellip;</span>
+    </div>
+
+    <div id="scheduling-error" class="hidden rounded-xl border border-rose-800/60 bg-rose-950/40 text-rose-300 text-sm px-4 py-3"></div>
+
+    <div id="scheduling-results" class="hidden space-y-6">
+
+      <div id="erlang-c-banner" class="rounded-xl border border-indigo-800/40 bg-indigo-950/30 text-indigo-300 text-xs px-4 py-3 leading-relaxed"></div>
+
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <label class="text-xs font-medium text-slate-400">Viewing day</label>
+          <select id="s-day-select" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        </div>
+        <span id="scheduling-model-badge" class="text-xs px-2 py-1 rounded-full bg-indigo-950/60 text-indigo-300 border border-indigo-800/60"></span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="card p-5">
+          <p class="text-xs font-medium text-slate-400">Demand (Selected Day)</p>
+          <p id="kpi-demand" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+          <p class="text-xs text-slate-500 mt-1">total forecasted volume</p>
+        </div>
+        <div class="card p-5">
+          <p class="text-xs font-medium text-slate-400">Peak Scheduled Agents</p>
+          <p id="kpi-peak-agents" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+          <p id="kpi-peak-agents-time" class="text-xs text-slate-500 mt-1">&nbsp;</p>
+        </div>
+        <div class="card p-5">
+          <p class="text-xs font-medium text-slate-400">FTE &mdash; Selected Day</p>
+          <p id="kpi-fte-day" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+          <p id="kpi-fte-day-hours" class="text-xs text-slate-500 mt-1">&nbsp;</p>
+        </div>
+        <div class="card p-5">
+          <p class="text-xs font-medium text-slate-400">Targets</p>
+          <p id="kpi-targets" class="text-xs text-slate-200 mt-2 leading-relaxed">&mdash;</p>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h3 class="text-sm font-semibold text-slate-200 mb-4">FTE Requirement &mdash; Week / Month Rollup</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs text-slate-400 border-b border-slate-800">
+                <th class="pb-2 font-medium">Period</th>
+                <th class="pb-2 font-medium text-right">Agent-Hours Required</th>
+                <th class="pb-2 font-medium text-right">FTE (Headcount)</th>
+              </tr>
+            </thead>
+            <tbody id="fte-table-body" class="divide-y divide-slate-800/70 tabular-nums"></tbody>
+          </table>
+        </div>
+        <p class="text-xs text-slate-500 mt-3">FTE = required agent-hours (clipped to site operating hours) &divide; that day's configured shift length &mdash; see the Site Hours tab.</p>
+      </div>
+
+      <div class="card p-5">
+        <h3 class="text-sm font-semibold text-slate-200 mb-1">Forecasted Inflow Volume &mdash; Selected Day</h3>
+        <p class="text-xs text-slate-500 mb-4">Synced to the staffing chart below by time-of-day.</p>
+        <div class="h-[220px]"><canvas id="volume-chart"></canvas></div>
+      </div>
+
+      <div class="card p-5">
+        <h3 class="text-sm font-semibold text-slate-200 mb-1">Required vs. Scheduled Agents &mdash; Selected Day</h3>
+        <p class="text-xs text-slate-500 mb-4">Raw agents satisfy the target SL at max occupancy; scheduled agents add shrinkage back in.</p>
+        <div class="h-[260px]"><canvas id="agents-chart"></canvas></div>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-semibold text-slate-200">Demand &amp; Staffing &mdash; Interval Detail</h3>
+          <span class="text-xs text-slate-500">30-minute intervals, selected day</span>
+        </div>
+        <div class="overflow-x-auto max-h-[420px] overflow-y-auto rounded-lg border border-slate-800">
+          <table class="w-full text-xs">
+            <thead class="sticky top-0 bg-slate-900 z-10">
+              <tr class="text-slate-400 text-left">
+                <th class="px-3 py-2 font-medium">Interval</th>
+                <th class="px-3 py-2 font-medium text-right">Demand (Volume)</th>
+                <th class="px-3 py-2 font-medium text-right">AHT (s)</th>
+                <th class="px-3 py-2 font-medium text-right">Traffic (Erlangs)</th>
+                <th class="px-3 py-2 font-medium text-right">Raw Agents</th>
+                <th class="px-3 py-2 font-medium text-right">Scheduled Agents</th>
+                <th class="px-3 py-2 font-medium text-right">Achieved SL</th>
+                <th class="px-3 py-2 font-medium text-right">Occupancy</th>
+              </tr>
+            </thead>
+            <tbody id="demand-table-body" class="divide-y divide-slate-800/60 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+          <h3 class="text-sm font-semibold text-slate-200">PSL Heatmap &mdash; Hourly, Whole Horizon</h3>
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-medium text-slate-400">Headcount Scenario</label>
+            <select id="psl-scenario" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="-2">Base &minus; 2</option>
+              <option value="-1">Base &minus; 1</option>
+              <option value="0" selected>Base</option>
+              <option value="1">Base + 1</option>
+              <option value="2">Base + 2</option>
+            </select>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 mb-4">
+          60-minute intervals (rows) &times; date (columns) for the achieved Service Level at the selected headcount scenario.
+          <span class="inline-flex items-center gap-1 ml-2"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--status-good)"></span>Meets target</span>
+          <span class="inline-flex items-center gap-1 ml-2"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--status-warning)"></span>Borderline</span>
+          <span class="inline-flex items-center gap-1 ml-2"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--status-critical)"></span>Fails target</span>
+        </p>
+        <div id="psl-grid-wrap" class="overflow-x-auto rounded-lg border border-slate-800">
+          <table class="w-full text-[11px] table-fixed">
+            <thead class="bg-slate-900">
+              <tr id="psl-header-row" class="text-slate-400"></tr>
+            </thead>
+            <tbody id="psl-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============================= SCHEDULE GENERATOR SUBTAB ============================= -->
+<section id="subtab-roster" class="subtab-panel hidden">
+  <div class="card p-5 mb-6">
+    <p class="text-xs text-slate-500 mb-4">
+      Builds a shift roster from the forecast basis and staffing targets set on the
+      <strong>Staffing &amp; PSL</strong> tab &mdash; blank slots (not named agents) covering the required-agents
+      curve, each with two 15-minute breaks and one 30-minute break placed inside the shift.
+    </p>
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Day</label>
+        <select id="r-day-select" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="">Generate to choose a day&hellip;</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Shift Length Override</label>
+        <input type="number" id="r-shift-hours" placeholder="uses Site Hours profile" min="1" max="12" step="0.5"
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div class="md:col-span-2">
+        <button id="r-run" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors">Generate Schedule</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="roster-loading" class="hidden flex items-center justify-center py-16 card">
+    <div class="spinner"></div>
+    <span class="ml-3 text-sm text-slate-400">Covering the required-agents curve&hellip;</span>
+  </div>
+  <div id="roster-error" class="hidden rounded-xl border border-rose-800/60 bg-rose-950/40 text-rose-300 text-sm px-4 py-3"></div>
+
+  <div id="roster-results" class="hidden space-y-6">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Total Slots Generated</p>
+        <p id="kpi-total-slots" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Total Paid Hours</p>
+        <p id="kpi-paid-hours" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Shift Length Used</p>
+        <p id="kpi-shift-length" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+        <p id="kpi-operating-window" class="text-xs text-slate-500 mt-1">&nbsp;</p>
+      </div>
+    </div>
+
+    <div class="card p-5 overflow-x-auto">
+      <h3 class="text-sm font-semibold text-slate-200 mb-4">Generated Shifts (Blank Slots)</h3>
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-xs text-slate-400 border-b border-slate-800">
+            <th class="pb-2.5 font-medium">Slot</th>
+            <th class="pb-2.5 font-medium">Shift Start</th>
+            <th class="pb-2.5 font-medium">Shift End</th>
+            <th class="pb-2.5 font-medium">Duration</th>
+            <th class="pb-2.5 font-medium">Break 1 (15m)</th>
+            <th class="pb-2.5 font-medium">Lunch (30m)</th>
+            <th class="pb-2.5 font-medium">Break 2 (15m)</th>
+          </tr>
+        </thead>
+        <tbody id="roster-table-body" class="divide-y divide-slate-800/70 tabular-nums"></tbody>
+      </table>
+    </div>
+
+    <div class="card p-5">
+      <h3 class="text-sm font-semibold text-slate-200 mb-1">Coverage Check</h3>
+      <p id="coverage-note" class="text-xs text-slate-500 mb-4">Generated shift coverage vs. the required-agents curve for the day.</p>
+      <div class="h-[240px]"><canvas id="coverage-chart"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= SITE HOURS SUBTAB ============================= -->
+<section id="subtab-sitehours" class="subtab-panel hidden">
+  <div class="card p-5">
+    <p class="text-xs text-slate-500 mb-5">
+      Different sites run different production hours and shift lengths (e.g. 8h vs 9h). This profile drives the
+      FTE rollup and the Schedule Generator's operating window &mdash; it's saved to your session, so switch it
+      per site as needed.
+    </p>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-xs text-slate-400 border-b border-slate-800">
+            <th class="pb-2.5 font-medium">Day</th>
+            <th class="pb-2.5 font-medium">Operating Start</th>
+            <th class="pb-2.5 font-medium">Operating End</th>
+            <th class="pb-2.5 font-medium">Shift Length (hours)</th>
+          </tr>
+        </thead>
+        <tbody id="site-hours-body" class="divide-y divide-slate-800/70"></tbody>
+      </table>
+    </div>
+    <div class="flex items-center gap-3 mt-5">
+      <button id="site-hours-save" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors">Save Site Profile</button>
+      <span id="site-hours-status" class="text-xs text-slate-500"></span>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const AGENTS_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim();
+const VOLUME_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--series-5').trim();
+const COVERAGE_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--series-2').trim();
+const GRID_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--grid-line').trim();
+const AXIS_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+const GOOD = getComputedStyle(document.documentElement).getPropertyValue('--status-good').trim();
+const WARNING = getComputedStyle(document.documentElement).getPropertyValue('--status-warning').trim();
+const CRITICAL = getComputedStyle(document.documentElement).getPropertyValue('--status-critical').trim();
+
+Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+Chart.defaults.color = AXIS_COLOR;
+
+function fmtNum(n) {
+  if (n === null || n === undefined) return '—';
+  return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+// ---------------- Sub-tab switching ----------------
+document.querySelectorAll('.subtab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.subtab-btn').forEach(b => {
+      b.classList.remove('text-indigo-400', 'border-indigo-400');
+      b.classList.add('text-slate-400', 'border-transparent');
+    });
+    btn.classList.add('text-indigo-400', 'border-indigo-400');
+    btn.classList.remove('text-slate-400', 'border-transparent');
+    document.querySelectorAll('.subtab-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById('subtab-' + btn.dataset.subtab).classList.remove('hidden');
+    if (btn.dataset.subtab === 'sitehours') loadSiteProfile();
+  });
+});
+
+// ---------------- Shared control panel (Staffing & PSL tab) ----------------
+const sHorizon = document.getElementById('s-horizon');
+document.getElementById('s-custom-dates').classList.toggle('hidden', sHorizon.value !== 'custom');
+sHorizon.addEventListener('change', () => {
+  document.getElementById('s-custom-dates').classList.toggle('hidden', sHorizon.value !== 'custom');
+});
+
+const slSlider = document.getElementById('s-target-sl');
+const occSlider = document.getElementById('s-max-occ');
+const shrinkSlider = document.getElementById('s-shrinkage');
+slSlider.addEventListener('input', () => document.getElementById('s-target-sl-val').textContent = slSlider.value + '%');
+occSlider.addEventListener('input', () => document.getElementById('s-max-occ-val').textContent = occSlider.value + '%');
+shrinkSlider.addEventListener('input', () => document.getElementById('s-shrinkage-val').textContent = shrinkSlider.value + '%');
+
+const ahtMode = document.getElementById('s-aht-mode');
+const manualAhtInput = document.getElementById('s-manual-aht');
+ahtMode.addEventListener('change', () => {
+  manualAhtInput.classList.toggle('hidden', ahtMode.value !== 'manual');
+});
+
+function collectSchedulingParams() {
+  const horizon = document.getElementById('s-horizon').value;
+  const params = {
+    channel: document.getElementById('s-channel').value,
+    model: document.getElementById('s-model').value,
+    horizon,
+    target_sl: Number(slSlider.value),
+    target_seconds: Number(document.getElementById('s-target-time').value),
+    max_occupancy: Number(occSlider.value),
+    shrinkage: Number(shrinkSlider.value),
+  };
+  if (horizon === 'custom') {
+    params.start_date = document.getElementById('s-start').value;
+    params.end_date = document.getElementById('s-end').value;
+  }
+  if (ahtMode.value === 'manual' && manualAhtInput.value) {
+    params.manual_aht_seconds = Number(manualAhtInput.value);
+  }
+  return params;
+}
+
+let volumeChart = null;
+let agentsChart = null;
+let pslData = null;
+
+async function runSchedule(selectedDay) {
+  const params = collectSchedulingParams();
+  if (params.horizon === 'custom' && (!params.start_date || !params.end_date)) {
+    showToast('Please select both start and end dates.', 'error');
+    return;
+  }
+  if (selectedDay) params.selected_day = selectedDay;
+
+  document.getElementById('scheduling-results').classList.add('hidden');
+  document.getElementById('scheduling-error').classList.add('hidden');
+  document.getElementById('scheduling-loading').classList.remove('hidden');
+  document.getElementById('s-run').disabled = true;
+
+  try {
+    const res = await fetch('/api/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Scheduling failed');
+    renderSchedule(json.data);
+    syncRosterDaySelect(json.data.available_days, json.data.selected_day);
+  } catch (err) {
+    document.getElementById('scheduling-error').textContent = err.message;
+    document.getElementById('scheduling-error').classList.remove('hidden');
+  } finally {
+    document.getElementById('scheduling-loading').classList.add('hidden');
+    document.getElementById('s-run').disabled = false;
+  }
+}
+
+function renderSchedule(data) {
+  document.getElementById('scheduling-model-badge').textContent = data.model_label + ' · ' + data.channel;
+  document.getElementById('erlang-c-banner').innerHTML =
+    `<strong>${data.erlang_c_info.name} staffing model.</strong> ${data.erlang_c_info.description}` +
+    (data.manual_aht_seconds ? ` <span class="text-amber-300">Using manual AHT override: ${data.manual_aht_seconds}s for every interval.</span>` : '');
+
+  const daySelect = document.getElementById('s-day-select');
+  daySelect.innerHTML = '';
+  data.available_days.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    if (d === data.selected_day) opt.selected = true;
+    daySelect.appendChild(opt);
+  });
+  daySelect.onchange = () => runSchedule(daySelect.value);
+
+  document.getElementById('kpi-demand').textContent = fmtNum(data.day_total_demand);
+  document.getElementById('kpi-peak-agents').textContent = fmtNum(data.summary.peak_scheduled_agents);
+  document.getElementById('kpi-peak-agents-time').textContent = data.summary.peak_time || '';
+  document.getElementById('kpi-targets').innerHTML =
+    `SL &ge; ${Math.round(data.summary.target_sl * 100)}% in ${data.summary.target_seconds}s<br>` +
+    `Occupancy &le; ${Math.round(data.summary.max_occupancy * 100)}% &middot; Shrinkage ${Math.round(data.summary.shrinkage * 100)}%`;
+
+  const dayFte = data.fte.daily.find(d => d.date === data.selected_day);
+  document.getElementById('kpi-fte-day').textContent = dayFte ? dayFte.fte : '—';
+  document.getElementById('kpi-fte-day-hours').textContent = dayFte ? `${dayFte.agent_hours} agent-hrs ÷ ${dayFte.shift_hours}h shift` : '';
+
+  renderFteTable(data.fte);
+
+  const labels = data.day_intervals.map(i => i.time_label);
+
+  const vCtx = document.getElementById('volume-chart').getContext('2d');
+  if (volumeChart) volumeChart.destroy();
+  volumeChart = new Chart(vCtx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Forecasted Volume',
+        data: data.day_intervals.map(i => i.volume),
+        borderColor: VOLUME_COLOR,
+        backgroundColor: VOLUME_COLOR + '1a',
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: true,
+        tension: 0.25,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor: '#1a1a19', borderColor: '#383835', borderWidth: 1, titleColor: '#fff', bodyColor: '#c3c2b7', padding: 10 },
+      },
+      scales: {
+        x: { grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR, maxTicksLimit: 12, autoSkip: true } },
+        y: { beginAtZero: true, grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR } },
+      },
+    },
+  });
+
+  const aCtx = document.getElementById('agents-chart').getContext('2d');
+  if (agentsChart) agentsChart.destroy();
+  agentsChart = new Chart(aCtx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Raw Agents Required',
+          data: data.day_intervals.map(i => i.raw_agents),
+          backgroundColor: AGENTS_COLOR + '55',
+          borderColor: AGENTS_COLOR,
+          borderWidth: 1,
+          borderRadius: 4,
+          maxBarThickness: 14,
+        },
+        {
+          label: 'Scheduled Agents (with shrinkage)',
+          data: data.day_intervals.map(i => i.scheduled_agents),
+          backgroundColor: AGENTS_COLOR,
+          borderRadius: 4,
+          maxBarThickness: 14,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#c3c2b7', usePointStyle: true, pointStyle: 'rect' } },
+        tooltip: { backgroundColor: '#1a1a19', borderColor: '#383835', borderWidth: 1, titleColor: '#fff', bodyColor: '#c3c2b7', padding: 10 },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: AXIS_COLOR, maxTicksLimit: 12, autoSkip: true } },
+        y: { beginAtZero: true, grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR }, title: { display: true, text: 'Agents', color: '#898781' } },
+      },
+    },
+  });
+
+  renderDemandTable(data.day_intervals);
+  pslData = data.psl;
+  renderPslGrid();
+
+  document.getElementById('scheduling-results').classList.remove('hidden');
+}
+
+function renderFteTable(fte) {
+  const tbody = document.getElementById('fte-table-body');
+  tbody.innerHTML = '';
+  fte.weekly.forEach(w => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="py-2 text-slate-300">Week: ${w.label}</td>
+      <td class="py-2 text-right text-slate-300">${w.agent_hours}</td>
+      <td class="py-2 text-right text-slate-100 font-medium">${w.fte}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+  const totalRow = document.createElement('tr');
+  totalRow.className = 'bg-slate-800/40';
+  totalRow.innerHTML = `
+    <td class="py-2 text-slate-200 font-medium">Period Total (${fte.period_total.days} day${fte.period_total.days === 1 ? '' : 's'})</td>
+    <td class="py-2 text-right text-slate-200 font-medium">${fte.period_total.agent_hours}</td>
+    <td class="py-2 text-right text-indigo-300 font-semibold">${fte.period_total.fte}</td>
+  `;
+  tbody.appendChild(totalRow);
+}
+
+function renderDemandTable(dayIntervals) {
+  const tbody = document.getElementById('demand-table-body');
+  tbody.innerHTML = '';
+  dayIntervals.forEach(iv => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="px-3 py-1.5 text-slate-300 font-medium">${iv.time_label}</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${fmtNum(iv.volume)}</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${fmtNum(iv.aht)}</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${fmtNum(iv.intensity)}</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${iv.raw_agents}</td>
+      <td class="px-3 py-1.5 text-right text-slate-100 font-medium">${iv.scheduled_agents}</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${Math.round(iv.achieved_sl * 100)}%</td>
+      <td class="px-3 py-1.5 text-right text-slate-300">${Math.round(iv.achieved_occupancy * 100)}%</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function slCellStyle(sl, targetSl) {
+  if (sl >= targetSl) return { bg: GOOD, text: '#ffffff' };
+  if (sl >= targetSl - 0.05) return { bg: WARNING, text: '#1a1a19' };
+  return { bg: CRITICAL, text: '#ffffff' };
+}
+
+document.getElementById('psl-scenario').addEventListener('change', renderPslGrid);
+
+function renderPslGrid() {
+  if (!pslData) return;
+  const targetSl = Number(slSlider.value) / 100;
+  const scenario = document.getElementById('psl-scenario').value;
+
+  const headerRow = document.getElementById('psl-header-row');
+  headerRow.innerHTML = '<th class="px-2 py-2 text-left font-medium sticky left-0 bg-slate-900 w-16">Hour</th>' +
+    pslData.dates.map(d => `<th class="px-1 py-2 text-center font-medium">${d.slice(5)}</th>`).join('');
+
+  const tbody = document.getElementById('psl-body');
+  tbody.innerHTML = '';
+  pslData.rows.forEach(row => {
+    const tr = document.createElement('tr');
+    tr.className = 'border-t border-slate-800/60';
+    let cells = `<td class="px-2 py-1 text-slate-300 font-medium sticky left-0" style="background:#0b1120">${row.hour_label}</td>`;
+    row.cells.forEach(cell => {
+      const v = cell.variations && cell.variations[scenario];
+      if (!v) {
+        cells += `<td class="px-1 py-1 text-center text-slate-600">&middot;</td>`;
+        return;
+      }
+      const style = slCellStyle(v.achieved_sl, targetSl);
+      cells += `<td class="px-1 py-1 text-center">
+        <span class="inline-block w-full px-1 py-0.5 rounded font-medium" style="background:${style.bg};color:${style.text}" title="${v.scheduled_agents} agents">
+          ${Math.round(v.achieved_sl * 100)}
+        </span>
+      </td>`;
+    });
+    tr.innerHTML = cells;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('s-run').addEventListener('click', () => runSchedule(null));
+
+// ---------------- Schedule Generator sub-tab ----------------
+let coverageChart = null;
+
+function syncRosterDaySelect(availableDays, selectedDay) {
+  const sel = document.getElementById('r-day-select');
+  const current = sel.value;
+  sel.innerHTML = '';
+  availableDays.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    opt.textContent = d;
+    if (d === (current || selectedDay)) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+async function runGenerateSchedule() {
+  const params = collectSchedulingParams();
+  if (params.horizon === 'custom' && (!params.start_date || !params.end_date)) {
+    showToast('Please select both start and end dates on the Staffing & PSL tab.', 'error');
+    return;
+  }
+  const day = document.getElementById('r-day-select').value;
+  if (day) params.selected_day = day;
+  const shiftOverride = document.getElementById('r-shift-hours').value;
+  if (shiftOverride) params.shift_hours = Number(shiftOverride);
+
+  document.getElementById('roster-results').classList.add('hidden');
+  document.getElementById('roster-error').classList.add('hidden');
+  document.getElementById('roster-loading').classList.remove('hidden');
+  document.getElementById('r-run').disabled = true;
+
+  try {
+    const res = await fetch('/api/generate-schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Schedule generation failed');
+    renderRoster(json.data);
+    syncRosterDaySelect(json.data.available_days, json.data.selected_day);
+  } catch (err) {
+    document.getElementById('roster-error').textContent = err.message;
+    document.getElementById('roster-error').classList.remove('hidden');
+  } finally {
+    document.getElementById('roster-loading').classList.add('hidden');
+    document.getElementById('r-run').disabled = false;
+  }
+}
+
+function renderRoster(data) {
+  document.getElementById('kpi-total-slots').textContent = data.total_slots;
+  document.getElementById('kpi-paid-hours').textContent = fmtNum(data.total_paid_hours) + 'h';
+  document.getElementById('kpi-shift-length').textContent = data.shift_hours_used + 'h';
+  document.getElementById('kpi-operating-window').textContent = data.operating_hours
+    ? `Operating ${data.operating_hours.operating_start}–${data.operating_hours.operating_end}` : '';
+  document.getElementById('coverage-note').textContent = data.overstaffed_agent_intervals > 0
+    ? `Generated shift coverage vs. the required-agents curve for the day. This is the mathematically optimal (fewest-shifts) cover for a single ${data.shift_hours_used}h shift length — ${data.overstaffed_agent_intervals} agent-interval(s) of overlap are structural (edges of the demand curve force shifts that also blanket the middle), not a scheduling inefficiency. Mixing shift lengths would tighten it further.`
+    : 'Generated shift coverage vs. the required-agents curve for the day — an exact match, no overlap.';
+
+  const tbody = document.getElementById('roster-table-body');
+  tbody.innerHTML = '';
+  data.shifts.forEach(s => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="py-2.5 text-slate-300">#${s.slot}</td>
+      <td class="py-2.5 text-slate-100 font-medium">${s.shift_start}</td>
+      <td class="py-2.5 text-slate-100 font-medium">${s.shift_end}</td>
+      <td class="py-2.5 text-slate-300">${s.duration_hours}h</td>
+      <td class="py-2.5 text-slate-300">${s.break_1}</td>
+      <td class="py-2.5 text-slate-300">${s.lunch_break}</td>
+      <td class="py-2.5 text-slate-300">${s.break_2}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const ctx = document.getElementById('coverage-chart').getContext('2d');
+  if (coverageChart) coverageChart.destroy();
+  const labels = data.required.map((_, i) => {
+    const totalMinutes = i * 30;
+    const h = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const m = String(totalMinutes % 60).padStart(2, '0');
+    return `${h}:${m}`;
+  });
+  coverageChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Required Agents', data: data.required, borderColor: AGENTS_COLOR, borderWidth: 2, pointRadius: 0, stepped: true },
+        { label: 'Shift Coverage', data: data.coverage, borderColor: COVERAGE_COLOR, borderWidth: 2, borderDash: [5, 3], pointRadius: 0, stepped: true },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#c3c2b7', usePointStyle: true, pointStyle: 'line' } },
+        tooltip: { backgroundColor: '#1a1a19', borderColor: '#383835', borderWidth: 1, titleColor: '#fff', bodyColor: '#c3c2b7', padding: 10 },
+      },
+      scales: {
+        x: { grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR, maxTicksLimit: 12, autoSkip: true } },
+        y: { beginAtZero: true, grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR } },
+      },
+    },
+  });
+
+  document.getElementById('roster-results').classList.remove('hidden');
+}
+
+document.getElementById('r-run').addEventListener('click', runGenerateSchedule);
+
+// ---------------- Site Hours sub-tab ----------------
+const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+let siteProfileLoaded = false;
+
+function renderSiteHoursForm(profile) {
+  const tbody = document.getElementById('site-hours-body');
+  tbody.innerHTML = '';
+  DAYS_OF_WEEK.forEach(day => {
+    const entry = profile[day] || { operating_start: '08:00', operating_end: '20:00', shift_hours: 8 };
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="py-2.5 text-slate-200 font-medium">${day}</td>
+      <td class="py-2.5"><input type="time" data-day="${day}" data-field="operating_start" value="${entry.operating_start}"
+        class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"></td>
+      <td class="py-2.5"><input type="time" data-day="${day}" data-field="operating_end" value="${entry.operating_end}"
+        class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"></td>
+      <td class="py-2.5"><input type="number" data-day="${day}" data-field="shift_hours" value="${entry.shift_hours}" min="1" max="12" step="0.5"
+        class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadSiteProfile() {
+  if (siteProfileLoaded) return;
+  try {
+    const res = await fetch('/api/site-profile');
+    const json = await res.json();
+    if (json.success) {
+      renderSiteHoursForm(json.profile);
+      siteProfileLoaded = true;
+    }
+  } catch (err) {
+    showToast('Could not load site profile: ' + err.message, 'error');
+  }
+}
+
+document.getElementById('site-hours-save').addEventListener('click', async () => {
+  const profile = {};
+  DAYS_OF_WEEK.forEach(day => { profile[day] = {}; });
+  document.querySelectorAll('#site-hours-body input').forEach(input => {
+    const day = input.dataset.day;
+    const field = input.dataset.field;
+    profile[day][field] = field === 'shift_hours' ? Number(input.value) : input.value;
+  });
+
+  const statusEl = document.getElementById('site-hours-status');
+  statusEl.textContent = 'Saving…';
+  try {
+    const res = await fetch('/api/site-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(profile),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Save failed');
+    statusEl.textContent = 'Saved.';
+    showToast('Site profile saved. Re-run Staffing & PSL / Schedule Generator to apply it.', 'success');
+    renderSiteHoursForm(json.profile);
+  } catch (err) {
+    statusEl.textContent = '';
+    showToast(err.message, 'error');
+  }
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  if ({{ (summary.row_count or 0) | tojson }} > 0) {
+    runSchedule(null);
+  }
+});
+</script>
+{% endblock %}

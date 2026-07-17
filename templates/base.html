@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}WFM Forecasting &amp; Scheduling{% endblock %}</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          slate: {
+            925: '#0b1120',
+            950: '#060a15',
+          },
+        },
+        fontFamily: {
+          sans: ['system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        },
+      },
+    },
+  }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+<style>
+  :root {
+    color-scheme: dark;
+    --chart-surface: #1a1a19;
+    --chart-page: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --grid-line: #2c2c2a;
+    --axis-line: #383835;
+
+    --series-1: #3987e5; /* blue   */
+    --series-2: #008300; /* green  */
+    --series-3: #d55181; /* magenta*/
+    --series-4: #c98500; /* yellow */
+    --series-5: #199e70; /* aqua   */
+    --series-6: #d95926; /* orange */
+    --series-7: #9085e9; /* violet */
+    --series-8: #e66767; /* red    */
+
+    --status-good: #0ca30c;
+    --status-warning: #fab219;
+    --status-serious: #ec835a;
+    --status-critical: #d03b3b;
+  }
+
+  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+
+  .nav-link { position: relative; }
+  .nav-link.active { color: rgb(129 140 248); }
+  .nav-link.active::after {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; bottom: -13px;
+    height: 2px;
+    background: rgb(129 140 248);
+    border-radius: 2px;
+  }
+
+  ::-webkit-scrollbar { height: 8px; width: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #374151; border-radius: 9999px; }
+
+  .spinner {
+    border: 3px solid rgba(129,140,248,0.15);
+    border-top-color: rgb(129 140 248);
+    border-radius: 9999px;
+    width: 28px; height: 28px;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .card { background: rgb(15 23 42 / 0.6); border: 1px solid rgb(51 65 85 / 0.6); border-radius: 1rem; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+<nav class="border-b border-slate-800/80 bg-slate-925/90 backdrop-blur sticky top-0 z-40">
+  <div class="max-w-[1600px] mx-auto px-6">
+    <div class="flex items-center justify-between h-16">
+      <div class="flex items-center gap-10">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-sm text-white">W</div>
+          <span class="font-semibold text-slate-100 tracking-tight">WFM Forecasting &amp; Scheduling</span>
+        </div>
+        <div class="flex items-center gap-8 text-sm font-medium text-slate-400">
+          <a href="{{ url_for('dashboard') }}" class="nav-link {% if request.endpoint == 'dashboard' %}active text-indigo-400{% else %}hover:text-slate-200{% endif %} transition-colors py-5">Dashboard</a>
+          <a href="{{ url_for('scheduling') }}" class="nav-link {% if request.endpoint == 'scheduling' %}active text-indigo-400{% else %}hover:text-slate-200{% endif %} transition-colors py-5">Scheduling</a>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="dataset-badge" class="hidden md:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-slate-800/80 text-slate-300 border border-slate-700">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="dataset-badge-text">{{ 'Custom upload' if using_upload else 'Synthetic dataset' }}</span>
+        </span>
+        <button id="upload-btn" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors">Upload CSV</button>
+        <input type="file" id="upload-input" accept=".csv" class="hidden">
+        {% if using_upload %}
+        <button id="reset-data-btn" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/50 text-slate-300 hover:text-rose-300 border border-slate-700 transition-colors">Reset</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="max-w-[1600px] mx-auto px-6 py-8">
+  {% if data_error %}
+  <div class="mb-6 rounded-xl border border-rose-800/60 bg-rose-950/40 text-rose-300 text-sm px-4 py-3">
+    <strong class="font-semibold">Data error:</strong> {{ data_error }}
+  </div>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+
+<div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2"></div>
+
+<script>
+function showToast(message, kind) {
+  kind = kind || 'info';
+  const colors = {
+    info: 'bg-slate-800 border-slate-700 text-slate-200',
+    success: 'bg-emerald-950/90 border-emerald-700 text-emerald-300',
+    error: 'bg-rose-950/90 border-rose-700 text-rose-300',
+  };
+  const el = document.createElement('div');
+  el.className = 'px-4 py-3 rounded-lg border shadow-lg text-sm max-w-sm ' + colors[kind];
+  el.textContent = message;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.4s'; }, 3200);
+  setTimeout(() => el.remove(), 3700);
+}
+
+document.getElementById('upload-btn').addEventListener('click', () => {
+  document.getElementById('upload-input').click();
+});
+
+document.getElementById('upload-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const json = await res.json();
+    if (json.success) {
+      showToast('Dataset uploaded successfully. Reloading...', 'success');
+      setTimeout(() => window.location.reload(), 900);
+    } else {
+      showToast(json.error || 'Upload failed', 'error');
+    }
+  } catch (err) {
+    showToast('Upload failed: ' + err.message, 'error');
+  }
+  e.target.value = '';
+});
+
+const resetBtn = document.getElementById('reset-data-btn');
+if (resetBtn) {
+  resetBtn.addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/reset-data', { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        showToast('Reverted to synthetic dataset.', 'success');
+        setTimeout(() => window.location.reload(), 700);
+      }
+    } catch (err) {
+      showToast('Reset failed: ' + err.message, 'error');
+    }
+  });
+}
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

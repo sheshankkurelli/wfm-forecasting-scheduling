@@ -1,0 +1,548 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — WFM Forecasting{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <div>
+    <h1 class="text-2xl font-semibold text-slate-100 tracking-tight">Forecasting Dashboard</h1>
+    <p class="text-sm text-slate-400 mt-1">
+      {{ summary.row_count }} interval records &middot; {{ summary.min_date }} to {{ summary.max_date }}
+    </p>
+  </div>
+</div>
+
+<!-- Tabs -->
+<div class="flex items-center gap-1 mb-6 border-b border-slate-800">
+  <button data-tab="forecast" class="tab-btn px-4 py-2.5 text-sm font-medium text-indigo-400 border-b-2 border-indigo-400 -mb-px">Forecast</button>
+  <button data-tab="backtest" class="tab-btn px-4 py-2.5 text-sm font-medium text-slate-400 border-b-2 border-transparent hover:text-slate-200 -mb-px transition-colors">Backtesting</button>
+</div>
+
+<!-- ============================= FORECAST TAB ============================= -->
+<section id="tab-forecast" class="tab-panel space-y-6">
+
+  <div class="card p-5">
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Channel</label>
+        <select id="f-channel" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          {% for ch in summary.channels %}
+          <option value="{{ ch }}">{{ ch }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Forecast Model</label>
+        <select id="f-model" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          {% for key, label in models.items() %}
+          <option value="{{ key }}" {% if key == 'prophet' %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Horizon</label>
+        <select id="f-horizon" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="week">Upcoming Week (7 days)</option>
+          <option value="month">Upcoming Month (30 days)</option>
+          <option value="custom">Custom Range</option>
+        </select>
+      </div>
+      <div id="f-custom-dates" class="hidden md:col-span-2 grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Start Date</label>
+          <input type="date" id="f-start" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">End Date</label>
+          <input type="date" id="f-end" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+      </div>
+      <div id="f-run-wrap">
+        <button id="f-run" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors flex items-center justify-center gap-2">
+          <span>Run Forecast</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="forecast-loading" class="hidden flex items-center justify-center py-16">
+    <div class="spinner"></div>
+    <span class="ml-3 text-sm text-slate-400">Training model &amp; generating forecast&hellip;</span>
+  </div>
+
+  <div id="forecast-error" class="hidden rounded-xl border border-rose-800/60 bg-rose-950/40 text-rose-300 text-sm px-4 py-3"></div>
+
+  <div id="forecast-results" class="hidden space-y-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Total Forecasted Volume</p>
+        <p id="kpi-total-volume" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Peak Interval Volume</p>
+        <p id="kpi-peak-volume" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+        <p id="kpi-peak-volume-time" class="text-xs text-slate-500 mt-1">&nbsp;</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Peak Interval AHT</p>
+        <p id="kpi-peak-aht" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+        <p id="kpi-peak-aht-time" class="text-xs text-slate-500 mt-1">&nbsp;</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs font-medium text-slate-400">Model Training Time</p>
+        <p id="kpi-train-time" class="text-2xl font-semibold text-slate-100 mt-2 tabular-nums">&mdash;</p>
+      </div>
+    </div>
+
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-sm font-semibold text-slate-200">Historical Actuals vs. Forecast &mdash; Interval Level</h3>
+        <span id="forecast-chart-model-badge" class="text-xs px-2 py-1 rounded-full bg-indigo-950/60 text-indigo-300 border border-indigo-800/60"></span>
+      </div>
+      <div class="h-[380px]"><canvas id="forecast-chart"></canvas></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= BACKTEST TAB ============================= -->
+<section id="tab-backtest" class="tab-panel space-y-6 hidden">
+
+  <div class="card p-5">
+    <div class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Channel</label>
+        <select id="b-channel" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          {% for ch in summary.channels %}
+          <option value="{{ ch }}">{{ ch }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Historicals Start</label>
+        <input type="date" id="b-train-start" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Historicals End</label>
+        <input type="date" id="b-train-end" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-400 mb-1.5">Test Against</label>
+        <select id="b-horizon" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="week">Week after historicals</option>
+          <option value="month">Month after historicals</option>
+        </select>
+      </div>
+      <div class="md:col-span-2">
+        <button id="b-run" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">Run Backtest (All 10 Models)</button>
+      </div>
+    </div>
+    <p class="text-xs text-slate-500 mt-3">
+      Each model trains only on the historicals range above, then is scored against the real actuals for the
+      <span id="b-test-window-label" class="text-slate-400">week/month</span> immediately following it &mdash;
+      never data the model could have seen. Month-level tests train &amp; score all 10 models and can take a couple of minutes.
+    </p>
+  </div>
+
+  <div id="backtest-loading" class="hidden flex items-center justify-center py-16">
+    <div class="spinner"></div>
+    <span class="ml-3 text-sm text-slate-400">Training and scoring all 10 models&hellip; a month-level test can take a couple of minutes.</span>
+  </div>
+
+  <div id="backtest-error" class="hidden rounded-xl border border-rose-800/60 bg-rose-950/40 text-rose-300 text-sm px-4 py-3"></div>
+
+  <div id="backtest-results" class="hidden space-y-6">
+    <div id="backtest-window-banner" class="rounded-xl border border-indigo-800/40 bg-indigo-950/30 text-indigo-300 text-xs px-4 py-2.5"></div>
+
+    <div class="card p-5 overflow-x-auto">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="text-sm font-semibold text-slate-200">Model Comparison &mdash; WMAPE</h3>
+      </div>
+      <p class="text-xs text-slate-500 mb-4">
+        WMAPE (weighted MAPE) rolled up from raw interval-level absolute error to day, week and month totals.
+        Interval accuracy always looks worst &mdash; over/under misses within a day haven't had a chance to cancel out yet;
+        rolling up shows how much of that error is noise a scheduler never actually feels.
+      </p>
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-xs text-slate-400 border-b border-slate-800">
+            <th class="pb-2.5 font-medium">Model</th>
+            <th class="pb-2.5 font-medium text-right">WMAPE (Interval)</th>
+            <th class="pb-2.5 font-medium text-right">WMAPE (Day)</th>
+            <th class="pb-2.5 font-medium text-right">WMAPE (Week)</th>
+            <th id="b-th-month" class="pb-2.5 font-medium text-right">WMAPE (Month)</th>
+            <th class="pb-2.5 font-medium text-right">RMSE</th>
+            <th class="pb-2.5 font-medium text-right">Training Time</th>
+          </tr>
+        </thead>
+        <tbody id="backtest-table-body" class="divide-y divide-slate-800/70"></tbody>
+      </table>
+    </div>
+
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-sm font-semibold text-slate-200">Actual vs. Predicted &mdash; Backtest Window</h3>
+        <span class="text-xs text-slate-500">Showing the top 3 models by interval WMAPE &mdash; click a legend item to toggle any model</span>
+      </div>
+      <div class="h-[400px]"><canvas id="backtest-chart"></canvas></div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function seriesVar(n) { return getComputedStyle(document.documentElement).getPropertyValue('--series-' + n).trim(); }
+
+// Models are grouped by family (shared hue) and distinguished within a family
+// by dash pattern, since 10 models + Actual exceeds the 8-slot categorical
+// palette — hue carries "which family", dash pattern carries "which variant".
+const SERIES_COLORS = {
+  actual: '#ffffff',
+  arima: seriesVar(6),
+  sarima: seriesVar(6),
+  prophet: seriesVar(5),
+  random_forest: seriesVar(2),
+  xgboost: seriesVar(7),
+  sma: seriesVar(8),
+  wma: seriesVar(8),
+  ses: seriesVar(4),
+  holt: seriesVar(4),
+  holt_winters: seriesVar(4),
+};
+const SERIES_DASH = {
+  actual: [],
+  arima: [2, 2],
+  sarima: [6, 3],
+  prophet: [6, 3],
+  random_forest: [6, 3],
+  xgboost: [6, 3],
+  sma: [2, 2],
+  wma: [6, 3],
+  ses: [2, 2],
+  holt: [5, 3],
+  holt_winters: [8, 2, 2, 2],
+};
+const HIST_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim();
+const GRID_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--grid-line').trim();
+const AXIS_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+
+Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+Chart.defaults.color = AXIS_COLOR;
+
+// ---------------- Tab switching ----------------
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.remove('text-indigo-400', 'border-indigo-400');
+      b.classList.add('text-slate-400', 'border-transparent');
+    });
+    btn.classList.add('text-indigo-400', 'border-indigo-400');
+    btn.classList.remove('text-slate-400', 'border-transparent');
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+  });
+});
+
+// ---------------- Forecast tab ----------------
+const fHorizon = document.getElementById('f-horizon');
+const fCustomDates = document.getElementById('f-custom-dates');
+fHorizon.addEventListener('change', () => {
+  fCustomDates.classList.toggle('hidden', fHorizon.value !== 'custom');
+});
+
+let forecastChart = null;
+
+function fmtNum(n) {
+  if (n === null || n === undefined) return '—';
+  return Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+async function runForecast() {
+  const channel = document.getElementById('f-channel').value;
+  const model = document.getElementById('f-model').value;
+  const horizon = document.getElementById('f-horizon').value;
+  const body = { channel, model, horizon };
+  if (horizon === 'custom') {
+    body.start_date = document.getElementById('f-start').value;
+    body.end_date = document.getElementById('f-end').value;
+    if (!body.start_date || !body.end_date) {
+      showToast('Please select both start and end dates.', 'error');
+      return;
+    }
+  }
+
+  document.getElementById('forecast-results').classList.add('hidden');
+  document.getElementById('forecast-error').classList.add('hidden');
+  document.getElementById('forecast-loading').classList.remove('hidden');
+  document.getElementById('f-run').disabled = true;
+
+  try {
+    const res = await fetch('/api/forecast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Forecast failed');
+    renderForecast(json.data);
+  } catch (err) {
+    document.getElementById('forecast-error').textContent = err.message;
+    document.getElementById('forecast-error').classList.remove('hidden');
+  } finally {
+    document.getElementById('forecast-loading').classList.add('hidden');
+    document.getElementById('f-run').disabled = false;
+  }
+}
+
+function renderForecast(data) {
+  document.getElementById('kpi-total-volume').textContent = fmtNum(data.kpis.total_volume);
+  document.getElementById('kpi-peak-volume').textContent = fmtNum(data.kpis.peak_interval_volume);
+  document.getElementById('kpi-peak-volume-time').textContent = data.kpis.peak_interval_volume_time || '';
+  document.getElementById('kpi-peak-aht').textContent = fmtNum(data.kpis.peak_interval_aht) + 's';
+  document.getElementById('kpi-peak-aht-time').textContent = data.kpis.peak_interval_aht_time || '';
+  document.getElementById('kpi-train-time').textContent = data.train_time_seconds + 's';
+  document.getElementById('forecast-chart-model-badge').textContent = data.model_label + ' · ' + data.channel;
+
+  const labels = [...data.history_index, ...data.forecast_index];
+  const histData = [...data.history_volume, ...Array(data.forecast_index.length).fill(null)];
+  const fcData = [...Array(data.history_index.length).fill(null), ...data.volume_forecast];
+  // Bridge the gap so the dashed forecast line connects to the solid actual line.
+  if (data.history_volume.length > 0) {
+    fcData[data.history_index.length - 1] = data.history_volume[data.history_volume.length - 1];
+  }
+
+  const ctx = document.getElementById('forecast-chart').getContext('2d');
+  if (forecastChart) forecastChart.destroy();
+  forecastChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Historical Actual',
+          data: histData,
+          borderColor: HIST_COLOR,
+          backgroundColor: HIST_COLOR + '1a',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.15,
+          spanGaps: false,
+        },
+        {
+          label: 'Forecast',
+          data: fcData,
+          borderColor: HIST_COLOR,
+          borderDash: [6, 4],
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.15,
+          spanGaps: false,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#c3c2b7', usePointStyle: true, pointStyle: 'line' } },
+        tooltip: {
+          backgroundColor: '#1a1a19',
+          borderColor: '#383835',
+          borderWidth: 1,
+          titleColor: '#ffffff',
+          bodyColor: '#c3c2b7',
+          padding: 10,
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: GRID_COLOR },
+          ticks: { color: AXIS_COLOR, maxTicksLimit: 14, autoSkip: true },
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: GRID_COLOR },
+          ticks: { color: AXIS_COLOR },
+          title: { display: true, text: 'Volume', color: '#898781' },
+        },
+      },
+    },
+  });
+
+  document.getElementById('forecast-results').classList.remove('hidden');
+}
+
+document.getElementById('f-run').addEventListener('click', runForecast);
+
+// ---------------- Backtest tab ----------------
+const bHorizon = document.getElementById('b-horizon');
+const bTestWindowLabel = document.getElementById('b-test-window-label');
+function syncTestWindowLabel() {
+  bTestWindowLabel.textContent = bHorizon.value === 'month' ? 'month' : 'week';
+  document.getElementById('b-th-month').classList.toggle('hidden', bHorizon.value !== 'month');
+}
+bHorizon.addEventListener('change', syncTestWindowLabel);
+syncTestWindowLabel();
+
+// Default historicals to a sensible 8-week window ending a week before the
+// end of the dataset, so the default "Run Backtest" click has real trailing
+// actuals to score against.
+(function seedDefaultHistoricalsRange() {
+  const maxDate = {{ summary.max_date | tojson }};
+  if (!maxDate) return;
+  const end = new Date(maxDate);
+  end.setDate(end.getDate() - 8);
+  const start = new Date(end);
+  start.setDate(start.getDate() - 56);
+  document.getElementById('b-train-end').value = end.toISOString().slice(0, 10);
+  document.getElementById('b-train-start').value = start.toISOString().slice(0, 10);
+})();
+
+let backtestChart = null;
+
+async function runBacktest() {
+  const channel = document.getElementById('b-channel').value;
+  const horizon = document.getElementById('b-horizon').value;
+  const train_start = document.getElementById('b-train-start').value;
+  const train_end = document.getElementById('b-train-end').value;
+  if (!train_start || !train_end) {
+    showToast('Please select both a historicals start and end date.', 'error');
+    return;
+  }
+  const body = { channel, horizon, train_start, train_end };
+
+  document.getElementById('backtest-results').classList.add('hidden');
+  document.getElementById('backtest-error').classList.add('hidden');
+  document.getElementById('backtest-loading').classList.remove('hidden');
+  document.getElementById('b-run').disabled = true;
+
+  try {
+    const res = await fetch('/api/backtest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || 'Backtest failed');
+    renderBacktest(json.data);
+  } catch (err) {
+    document.getElementById('backtest-error').textContent = err.message;
+    document.getElementById('backtest-error').classList.remove('hidden');
+  } finally {
+    document.getElementById('backtest-loading').classList.add('hidden');
+    document.getElementById('b-run').disabled = false;
+  }
+}
+
+function renderBacktest(data) {
+  const isMonth = data.metrics.some(m => m.wmape) && document.getElementById('b-horizon').value === 'month';
+  document.getElementById('b-th-month').classList.toggle('hidden', !isMonth);
+
+  document.getElementById('backtest-window-banner').innerHTML =
+    `Trained on <strong>${data.train_start}</strong> &rarr; <strong>${data.train_end}</strong> &middot; ` +
+    `Scored against actuals <strong>${data.test_start}</strong> &rarr; <strong>${data.test_end}</strong>`;
+
+  const tbody = document.getElementById('backtest-table-body');
+  tbody.innerHTML = '';
+  const sorted = [...data.metrics].sort((a, b) => {
+    if (!a.wmape) return 1;
+    if (!b.wmape) return -1;
+    return a.wmape.interval - b.wmape.interval;
+  });
+  const bestModel = sorted.find(m => m.wmape);
+
+  sorted.forEach(m => {
+    const tr = document.createElement('tr');
+    const isBest = bestModel && m.model === bestModel.model;
+    tr.className = isBest ? 'bg-emerald-950/30' : '';
+    if (m.error) {
+      tr.innerHTML = `
+        <td class="py-3 font-medium text-slate-200">${m.model_label}</td>
+        <td class="py-3 text-right text-rose-400 text-xs" colspan="6">Error: ${m.error}</td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td class="py-3 font-medium text-slate-200 flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${SERIES_COLORS[m.model]}"></span>
+          ${m.model_label} ${isBest ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-800/60 text-emerald-300 ml-1">BEST</span>' : ''}
+        </td>
+        <td class="py-3 text-right tabular-nums text-slate-300">${m.wmape.interval}%</td>
+        <td class="py-3 text-right tabular-nums text-slate-300">${m.wmape.day}%</td>
+        <td class="py-3 text-right tabular-nums text-slate-300">${m.wmape.week}%</td>
+        <td class="py-3 text-right tabular-nums text-slate-300 ${isMonth ? '' : 'hidden'}">${m.wmape.month}%</td>
+        <td class="py-3 text-right tabular-nums text-slate-300">${m.rmse}</td>
+        <td class="py-3 text-right tabular-nums text-slate-300">${m.train_time_seconds}s</td>
+      `;
+    }
+    tbody.appendChild(tr);
+  });
+
+  const ctx = document.getElementById('backtest-chart').getContext('2d');
+  if (backtestChart) backtestChart.destroy();
+
+  // With up to 10 models, showing every line by default is unreadable —
+  // start with Actual + the top 3 performers visible; every other model is
+  // still in the legend and one click away (Chart.js toggles on legend click).
+  const topModelKeys = new Set(sorted.filter(m => m.wmape).slice(0, 3).map(m => m.model));
+
+  const datasets = [
+    {
+      label: 'Actual',
+      data: data.actual,
+      borderColor: SERIES_COLORS.actual,
+      borderWidth: 2.5,
+      pointRadius: 0,
+      tension: 0.15,
+    },
+  ];
+  Object.keys(data.predictions).forEach(modelKey => {
+    datasets.push({
+      label: data.metrics.find(m => m.model === modelKey)?.model_label || modelKey,
+      data: data.predictions[modelKey],
+      borderColor: SERIES_COLORS[modelKey],
+      borderWidth: 1.5,
+      borderDash: SERIES_DASH[modelKey] || [4, 3],
+      pointRadius: 0,
+      tension: 0.15,
+      hidden: !topModelKeys.has(modelKey),
+    });
+  });
+
+  backtestChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: data.test_index, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#c3c2b7', usePointStyle: true, pointStyle: 'line' } },
+        tooltip: {
+          backgroundColor: '#1a1a19',
+          borderColor: '#383835',
+          borderWidth: 1,
+          titleColor: '#ffffff',
+          bodyColor: '#c3c2b7',
+          padding: 10,
+        },
+      },
+      scales: {
+        x: { grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR, maxTicksLimit: 14, autoSkip: true } },
+        y: { beginAtZero: true, grid: { color: GRID_COLOR }, ticks: { color: AXIS_COLOR } },
+      },
+    },
+  });
+
+  document.getElementById('backtest-results').classList.remove('hidden');
+}
+
+document.getElementById('b-run').addEventListener('click', runBacktest);
+
+// Auto-run forecast once on load for a populated first impression.
+window.addEventListener('DOMContentLoaded', () => {
+  if ({{ (summary.row_count or 0) | tojson }} > 0) {
+    runForecast();
+  }
+});
+</script>
+{% endblock %}

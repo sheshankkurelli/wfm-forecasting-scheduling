@@ -1,0 +1,3 @@
+/* Custom overrides beyond the Tailwind CDN defaults. Intentionally minimal —
+   component styling lives inline in templates/base.html via Tailwind classes
+   and the chart CSS custom properties. */
